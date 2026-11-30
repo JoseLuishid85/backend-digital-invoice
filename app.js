@@ -18,26 +18,27 @@ app.use(cors());
 app.use(express.json()); 
 
 // Rutas 
-//Vamos hacer una prueba 
-app.use('/bill/api/facturas', require('./routes/facturaRoutes'));
-app.use('/bill/api/productos', require('./routes/productoRoutes'));
-app.use('/bill/api/tasas', require('./routes/tasaRoutes'));
+//Vamos hacer una system 
+/*
+app.use('/system/api/facturas', require('./routes/facturaRoutes'));
+app.use('/system/api/productos', require('./routes/productoRoutes'));
+app.use('/system/api/tasas', require('./routes/tasaRoutes'));*/
 
 // Cartera de vendedores (Google Sheets)
-app.use('/bill/api/vendedores/clientes', require('./routes/clientesRouter'));
-app.use('/bill/api/vendedores/deudas', require('./routes/deudasRouter'));
-app.use('/bill/api/vendedores/pagos', require('./routes/pagosRouter'));
-app.use('/bill/api/vendedores/ventas', require('./routes/ventasRouter'));
-app.use('/bill/api/vendedores/pedidos', require('./routes/pedidosRouter'));
-app.use('/bill/api/vendedores/resumen', require('./routes/resumenRouter'));
-app.use('/bill/api/vendedores/productos', require('./routes/productosRouter'));
-app.use('/bill/api/vendedores/tasas', require('./routes/tasasRouter'));
-app.use('/bill/api/vendedores/bancos', require('./routes/bancosRouter'));
-app.use('/bill/api/vendedores/comisiones', require('./routes/comisionesRouter'));
-app.use('/bill/api/vendedores/visitas', require('./routes/visitasRouter'));
-app.use('/bill/api/vendedores/consultas', require('./routes/consultasRouter'));
-app.use('/bill/api/vendedores/admin', require('./routes/adminRouter'));
-app.use('/bill/api/vendedores', require('./routes/vendedoresRouter'));
+app.use('/system/api/vendedores/clientes', require('./routes/clientesRouter'));
+app.use('/system/api/vendedores/deudas', require('./routes/deudasRouter'));
+app.use('/system/api/vendedores/pagos', require('./routes/pagosRouter'));
+app.use('/system/api/vendedores/ventas', require('./routes/ventasRouter'));
+app.use('/system/api/vendedores/pedidos', require('./routes/pedidosRouter'));
+app.use('/system/api/vendedores/resumen', require('./routes/resumenRouter'));
+app.use('/system/api/vendedores/productos', require('./routes/productosRouter'));
+app.use('/system/api/vendedores/tasas', require('./routes/tasasRouter'));
+app.use('/system/api/vendedores/bancos', require('./routes/bancosRouter'));
+app.use('/system/api/vendedores/comisiones', require('./routes/comisionesRouter'));
+app.use('/system/api/vendedores/visitas', require('./routes/visitasRouter'));
+app.use('/system/api/vendedores/consultas', require('./routes/consultasRouter'));
+app.use('/system/api/vendedores/admin', require('./routes/adminRouter'));
+app.use('/system/api/vendedores', require('./routes/vendedoresRouter'));
 
 // Ruta no encontrada
 app.use((req, res) => {
