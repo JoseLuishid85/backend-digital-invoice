@@ -20,7 +20,7 @@ app.use(cors());
 app.use(express.json()); 
 
 // Rutas 
-//Vamos hacer una prueba 
+//Espero que todo Funcione
 app.use(`${API}/facturas`, require('./routes/facturaRoutes'));
 app.use(`${API}/productos`, require('./routes/productoRoutes'));
 app.use(`${API}/tasas`, require('./routes/tasaRoutes'));
