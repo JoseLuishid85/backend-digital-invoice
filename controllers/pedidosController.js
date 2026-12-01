@@ -2,6 +2,7 @@ const {
     HOJAS,
     leerHojas,
     agregarFilas,
+    agregarColumnas,
     actualizarFila,
     actualizarFilas,
     limpiarFilas,
@@ -32,13 +33,44 @@ const { HOJAS_PRECIOS, configuracionDe, nivelPorCantidad, precioFacturaDe } = re
 const { aNumeroOpcional, aFecha, fechaHoy, sumarDias } = require('../utils/valores');
 
 const MAXIMO_PRODUCTOS = 50;
-const DIGITOS_FACTURA = 6;
 // Días de crédito de la deuda de una venta (fecha_vencimiento). El precio a pagar no depende de esto: se
 // calcula al cobrar por los días desde la entrega (hoja Plazos).
 const DIAS_VENCIMIENTO = 30;
 
-// Siguiente número de factura (000001, 000002...): el mayor número de la hoja Ventas + 1.
-// Es correlativo para todos los vendedores; los números que no son solo dígitos se ignoran.
+// Número de factura (00137336) y número de control (00-012378) de la factura fiscal: los escribe el administrador
+// al emitirla (vienen del talonario / de Saint) y se guardan en numero_factura_impresa y numero_control.
+// Formatos duplicados en frontend-vendedor/src/utils/facturaImpresa.js: cambiar los dos juntos.
+// Devuelve { numeroImpresa, numeroControl } o { error }
+const FORMATO_CONTROL = /^\d{2}-\d{6,8}$/; // 00-012378
+const FORMATO_FACTURA = /^\d{6,8}$/; // 00137336
+const leerNumerosFactura = (body) => {
+    const numeroImpresa = aTexto(body?.numero_factura_impresa);
+    const numeroControl = aTexto(body?.numero_control);
+    if (!numeroControl) return { error: 'El número de control es obligatorio.' };
+    if (!numeroImpresa) return { error: 'El número de factura es obligatorio.' };
+    if (!FORMATO_CONTROL.test(numeroControl)) {
+        return { error: 'El número de control debe tener 2 dígitos, guion y de 6 a 8 dígitos (ej. 00-012378).' };
+    }
+    if (!FORMATO_FACTURA.test(numeroImpresa)) return { error: 'El número de factura debe tener de 6 a 8 dígitos (ej. 00137336).' };
+    return { numeroImpresa, numeroControl };
+};
+
+// Columnas de los números de la factura fiscal. Si Ventas o Deudas no las tienen, la primera emisión las agrega
+// (también lo hace scripts/prepararFacturacion.js).
+const COLUMNAS_FACTURA = ['numero_factura_impresa', 'numero_control'];
+let columnasFacturaListas = false;
+const asegurarColumnasFactura = async () => {
+    if (columnasFacturaListas) return;
+    for (const hoja of [HOJAS.ventas, HOJAS.deudas]) {
+        const agregadas = await agregarColumnas(hoja, COLUMNAS_FACTURA);
+        if (agregadas.length) console.log(`Pestaña "${hoja}": columnas agregadas ${agregadas.join(', ')}.`);
+    }
+    columnasFacturaListas = true;
+};
+
+const DIGITOS_FACTURA = 6;
+// Número interno de la venta (000001, 000002...): el mayor numero_factura de la hoja Ventas + 1, correlativo para
+// todos los vendedores; los que no son solo dígitos se ignoran. El de la factura impresa es numero_factura_impresa.
 const siguienteNumeroFactura = (ventas) => {
     const maximo = ventas.reduce((max, v) => {
         const numero = aTexto(v.numero_factura);
@@ -101,7 +133,7 @@ const COLUMNAS = {
     [HOJAS.pedidos]: ['id_pedido', 'id_vendedor', 'id_cliente', 'fecha_pedido', 'monto_total', 'estado', 'id_venta', 'observaciones'],
     [HOJAS.pedidosDetalle]: ['id_detalle', 'id_pedido', 'id_producto', 'producto', 'id_nivel', 'cantidad',
         'precio_unitario', 'subtotal'],
-    [HOJAS.ventas]: ['id_venta', 'id_pedido', 'id_vendedor', 'id_cliente', 'numero_factura', 'fecha_venta', 'tipo_pago',
+    [HOJAS.ventas]: ['id_venta', 'id_pedido', 'id_vendedor', 'id_cliente', 'numero_factura', ...COLUMNAS_FACTURA, 'fecha_venta', 'tipo_pago',
         'monto_total', 'id_deuda', 'estado_entrega', 'fecha_entrega', 'nota_entrega', 'observaciones'],
     [HOJAS.ventasDetalle]: ['id_detalle', 'id_venta', 'id_producto', 'producto', 'id_nivel', 'cantidad',
         'precio_unitario', 'subtotal'],
@@ -119,15 +151,16 @@ const filasDetalle = (idPedido, productos) => productos.map((p, i) => ({
     ...p,
 }));
 
-// Inventario que alcanza para emitir la factura: una entrada por producto del catálogo con lo entregado.
-// { inventario: [{ fila, id_producto, producto, origen, stock_anterior, descontado, stock }] } o { status, mensaje }
-// si una línea ya no está en el catálogo o no alcanza el stock (nunca queda negativo). El stock viene de Saint para
-// los productos con codigo (origen 'saint'); que se escriba o no lo decide inventarioAEscribir.
+// Inventario de lo entregado: una entrada por producto del catálogo con lo que se entrega.
+// { inventario: [{ fila, id_producto, producto, origen, stock_anterior, descontado, stock, falta }] } o
+// { status, mensaje } si una línea ya no está en el catálogo. Si el stock no alcanza la factura se emite igual
+// (falta = lo que no había) y el stock escrito queda en 0, nunca negativo. El stock viene de Saint para los productos
+// con codigo (origen 'saint'); que se escriba o no lo decide inventarioAEscribir.
 const descuentoInventario = (productos, catalogo) => {
     const porProducto = new Map();
     for (const linea of productos) {
         const producto = productoDeLinea(catalogo, linea);
-        if (!producto) return { status: 409, mensaje: `"${linea.producto}" ya no está en el catálogo: no se puede descontar del inventario.` };
+        if (!producto) return { status: 409, mensaje: `"${linea.producto}" ya no está en el catálogo: no se puede facturar.` };
         const clave = aTexto(producto.id_producto).toUpperCase();
         const actual = porProducto.get(clave) ?? {
             fila: producto._fila,
@@ -140,17 +173,10 @@ const descuentoInventario = (productos, catalogo) => {
         actual.descontado = redondear(actual.descontado + linea.cantidad);
         porProducto.set(clave, actual);
     }
-    const inventario = [...porProducto.values()].map((i) => ({ ...i, stock: redondear(i.stock_anterior - i.descontado) }));
-    const faltan = inventario.filter((i) => i.stock < 0);
-    if (faltan.length) {
-        return {
-            status: 409,
-            mensaje: `Stock insuficiente: ${faltan.map((i) => `${i.producto} (se entregan ${i.descontado}, hay ${i.stock_anterior})`).join('; ')}.`
-                + (faltan.some((i) => i.origen !== 'app')
-                    ? ' Entrega menos o revisa la existencia en Saint.'
-                    : ' Entrega menos o ajusta el stock en Productos.'),
-        };
-    }
+    const inventario = [...porProducto.values()].map((i) => {
+        const queda = redondear(i.stock_anterior - i.descontado);
+        return { ...i, stock: Math.max(0, queda), falta: queda < 0 ? -queda : 0 };
+    });
     return { inventario };
 };
 
@@ -212,6 +238,50 @@ const pedidoPendiente = (pedidos, idPedido, idVendedor, accion) => {
     const estado = aTexto(pedido.estado).toLowerCase() || 'pendiente';
     if (estado !== 'pendiente') return { status: 409, mensaje: `El pedido está ${estado}: no se puede ${accion}.` };
     return { pedido };
+};
+
+// Datos del PDF de la factura (lo arma el frontend): cliente, vendedor (con sus códigos de Saint), números de la
+// factura y cada línea con el código del producto y su existencia (existencias: Map id_producto → stock antes de
+// facturar; sin él, el stock actual).
+const documentoDeVenta = ({ venta, pedido, cliente, usuarios, catalogo, existencias = null }) => {
+    const vendedor = usuarios.find((u) => mismoId(u.id_usuario, venta.id_vendedor));
+    return {
+        numero_factura: aTexto(venta.numero_factura),
+        numero_factura_impresa: aTexto(venta.numero_factura_impresa),
+        numero_control: aTexto(venta.numero_control),
+        id_pedido: aTexto(pedido.id_pedido),
+        id_venta: aTexto(venta.id_venta),
+        fecha: aTexto(venta.fecha_venta) || aTexto(venta.fecha_entrega),
+        plazo: `${DIAS_VENCIMIENTO} días`,
+        cliente: {
+            codigo: aTexto(cliente?.cod_cliente) || aTexto(venta.id_cliente),
+            nombre: aTexto(cliente?.nombre_comercial),
+            rif: aTexto(cliente?.rif),
+            direccion: aTexto(cliente?.direccion),
+            ciudad: aTexto(cliente?.ciudad),
+        },
+        vendedor: {
+            codigo: aTexto(vendedor?.cod_vendedor) || aTexto(venta.id_vendedor),
+            nombre: aTexto(vendedor?.nombre),
+        },
+        productos: venta.productos.map((l) => {
+            const producto = productoDeLinea(catalogo, l);
+            const existencia = producto ? existencias?.get(aTexto(producto.id_producto).toUpperCase()) : undefined;
+            return {
+                codigo: aTexto(producto?.codigo) || aTexto(l.id_producto),
+                producto: l.producto,
+                existencia: existencia ?? (producto ? aMonto(producto.stock) : null),
+                cantidad: l.cantidad,
+                precio_unitario: l.precio_unitario,
+                subtotal: l.subtotal,
+            };
+        }),
+        total: venta.monto_total,
+        // Nota de pedido: lo que escribió el vendedor al tomar el pedido (Pedidos.observaciones)
+        nota_pedido: aTexto(pedido.observaciones),
+        // Nota de la entrega que escribe el administrador al emitir la factura
+        observaciones: aTexto(venta.nota_entrega),
+    };
 };
 
 const responder = (res, resultado) => res.status(resultado.status).json({ ok: false, mensaje: resultado.mensaje });
@@ -455,15 +525,20 @@ const anularPedido = async (req, res) => {
 };
 
 // POST /bill/api/vendedores/admin/pedidos/:id/entrega  (solo el administrador emite la factura)
-// body JSON: { fecha_entrega?, nota_entrega?, productos?: [{ id_detalle, cantidad }] }
+// body JSON: { numero_factura_impresa, numero_control, fecha_entrega?, nota_entrega?,
+//              productos?: [{ id_detalle, cantidad }] }
 // Convierte el pedido en venta. productos indica cuánto se entregó de cada línea del pedido (0 = no se entregó;
-// nunca más de lo pedido); sin productos se entrega todo. La venta lleva el número de factura correlativo, los
-// precios y niveles del pedido (aunque se entregue menos, no cambia de nivel) y siempre una deuda por el total en
-// dólares, que vence a los DIAS_VENCIMIENTO días. Lo entregado se descuenta del stock de Productos; si no alcanza
-// para algún producto responde 409 y no escribe nada.
+// nunca más de lo pedido); sin productos se entrega todo. La venta lleva su numero_factura interno correlativo, el
+// número de la factura impresa y el de control que escribe el administrador (obligatorios, 409 si ya existen en
+// Ventas; las columnas se agregan solas si faltan), los precios y niveles del pedido (aunque se
+// entregue menos, no cambia de nivel) y siempre una deuda por el total en dólares, que vence a los DIAS_VENCIMIENTO
+// días. Se factura aunque no alcance el stock (el inventario de la respuesta trae falta). Devuelve también documento,
+// los datos del PDF.
 const entregarPedido = async (req, res) => {
     const fechaEntrega = req.body?.fecha_entrega ? aFecha(req.body.fecha_entrega) : fechaHoy();
     const entregados = req.body?.productos;
+    const { numeroImpresa, numeroControl, error: errorNumeros } = leerNumerosFactura(req.body);
+    if (errorNumeros) return res.status(400).json({ ok: false, mensaje: errorNumeros });
     if (!fechaEntrega) {
         return res.status(400).json({ ok: false, mensaje: 'Fecha inválida. Usa el formato YYYY-MM-DD.' });
     }
@@ -473,9 +548,10 @@ const entregarPedido = async (req, res) => {
 
     try {
         const resultado = await conBloqueo(async () => {
+            await asegurarColumnasFactura();
             const hojas = await conInventarioSaint(await leerHojas(
                 HOJAS.clientes, HOJAS.pedidos, HOJAS.pedidosDetalle, HOJAS.ventas, HOJAS.ventasDetalle, HOJAS.deudas,
-                HOJAS.productos,
+                HOJAS.productos, HOJAS.usuarios,
             ));
             exigirHojas(hojas, [HOJAS.pedidos, HOJAS.ventas, HOJAS.ventasDetalle, HOJAS.deudas]);
             exigirColumnas(HOJAS.productos, hojas[HOJAS.productos].encabezados, ['id_producto', 'stock']);
@@ -489,6 +565,14 @@ const entregarPedido = async (req, res) => {
             const clientes = clientesDelVendedor(hojas[HOJAS.clientes].filas, idVendedor);
             const cliente = clientes.find((c) => mismoId(c.id_cliente, pedido.id_cliente));
             if (!cliente) return { status: 404, mensaje: 'El cliente del pedido no existe.' };
+            // Los números de la factura fiscal no se repiten
+            const conNumero = (campo, valor) => hojas[HOJAS.ventas].filas.find((v) => aTexto(v[campo]) === valor);
+            const repetida = conNumero('numero_factura_impresa', numeroImpresa);
+            if (repetida) return { status: 409, mensaje: `La factura N.º ${numeroImpresa} ya existe (venta ${repetida.id_venta}).` };
+            const repetidoControl = conNumero('numero_control', numeroControl);
+            if (repetidoControl) {
+                return { status: 409, mensaje: `El número de control ${numeroControl} ya existe (venta ${repetidoControl.id_venta}).` };
+            }
 
             // Cantidades entregadas de cada línea del pedido, al precio del pedido
             const pedidas = formatearPedido(pedido, clientes, hojas[HOJAS.pedidosDetalle].filas).productos;
@@ -515,8 +599,8 @@ const entregarPedido = async (req, res) => {
             if (!productos.length || montoTotal <= 0) {
                 return { status: 400, mensaje: 'Indica al menos un producto entregado. Si no se entregó nada, anula el pedido.' };
             }
-            const { inventario, ...sinStock } = descuentoInventario(productos, hojas[HOJAS.productos].filas);
-            if (!inventario) return sinStock;
+            const { inventario, ...fueraDeCatalogo } = descuentoInventario(productos, hojas[HOJAS.productos].filas);
+            if (!inventario) return fueraDeCatalogo;
             const aEscribir = inventarioAEscribir(inventario);
 
             const idVenta = siguienteId(hojas[HOJAS.ventas].filas, 'id_venta', 'VEN');
@@ -536,6 +620,8 @@ const entregarPedido = async (req, res) => {
                     id_deuda: siguienteId(hojas[HOJAS.deudas].filas, 'id_deuda', 'DEU'),
                     id_cliente: cliente.id_cliente,
                     numero_factura: numeroFactura,
+                    numero_factura_impresa: numeroImpresa,
+                    numero_control: numeroControl,
                     monto_total: montoTotal,
                     monto_pagado: 0,
                     monto_pendiente: montoTotal,
@@ -552,6 +638,8 @@ const entregarPedido = async (req, res) => {
                     id_vendedor: idVendedor,
                     id_cliente: cliente.id_cliente,
                     numero_factura: numeroFactura,
+                    numero_factura_impresa: numeroImpresa,
+                    numero_control: numeroControl,
                     fecha_venta: fechaEntrega,
                     tipo_pago: 'credito',
                     plazo_dias: '',
@@ -573,9 +661,19 @@ const entregarPedido = async (req, res) => {
                 const cambios = { estado: 'entregado', id_venta: idVenta };
                 await actualizarFila(HOJAS.pedidos, pedido._fila, cambios, hojas[HOJAS.pedidos].encabezados);
 
+                const ventaFormateada = formatearVenta(venta, [cliente], detalles);
                 return {
                     pedido: formatearPedido({ ...pedido, ...cambios }, clientes, hojas[HOJAS.pedidosDetalle].filas),
-                    venta: formatearVenta(venta, [cliente], detalles),
+                    venta: ventaFormateada,
+                    documento: documentoDeVenta({
+                        venta: ventaFormateada,
+                        pedido,
+                        cliente,
+                        usuarios: hojas[HOJAS.usuarios].filas,
+                        catalogo: hojas[HOJAS.productos].filas,
+                        // Existencia antes de facturar
+                        existencias: new Map(inventario.map((i) => [i.id_producto.toUpperCase(), i.stock_anterior])),
+                    }),
                     deuda: formatearDeuda(deuda, [cliente]),
                     inventario: inventario.map(({ fila, ...i }) => ({
                         ...i,
@@ -593,32 +691,65 @@ const entregarPedido = async (req, res) => {
         });
         if (resultado.status) return responder(res, resultado);
 
-        const { pedido, venta, deuda, inventario } = resultado;
+        const { pedido, venta, deuda, inventario, documento } = resultado;
         registrarLog(req.vendedor.id_vendedor, 'entregar_pedido', {
             id_pedido: pedido.id_pedido,
             id_vendedor: pedido.id_vendedor,
             id_venta: venta.id_venta,
             id_deuda: deuda.id_deuda,
+            numero_factura: venta.numero_factura,
+            numero_factura_impresa: venta.numero_factura_impresa,
+            numero_control: venta.numero_control,
             monto_total: venta.monto_total,
             fecha_entrega: fechaEntrega,
             inventario: inventario.map((i) => ({
-                id_producto: i.id_producto, origen: i.origen, descontado: i.descontado, stock: i.stock,
+                id_producto: i.id_producto, origen: i.origen, descontado: i.descontado, stock: i.stock, falta: i.falta,
                 descontado_en_app: i.descontado_en_app,
             })),
         });
         return res.status(201).json({
             ok: true,
-            mensaje: `Factura ${venta.numero_factura} emitida. ${inventario.some((i) => i.descontado_en_app)
+            mensaje: `Factura ${venta.numero_factura_impresa} emitida. ${inventario.some((i) => i.descontado_en_app)
                 ? 'Se descontó del inventario.'
                 : 'No se descontó inventario (el real es el de Saint).'}`,
             pedido,
             venta,
             deuda,
             inventario,
+            documento,
         });
     } catch (error) {
         return responderError(res, error, 'Error al registrar la entrega del pedido');
     }
 };
 
-module.exports = { listarPedidos, listarPedidosAdmin, obtenerPedido, crearPedido, actualizarPedido, anularPedido, entregarPedido };
+// GET /bill/api/vendedores/admin/pedidos/:id/documento  (solo el administrador)
+// Los datos del PDF del pedido. Si ya se facturó, los de su venta (con número de factura y de control); si no, los
+// del pedido tal como se tomó, sin esos números. La existencia es la de ahora.
+const documentoPedido = async (req, res) => {
+    try {
+        const hojas = await conInventarioSaint(await leerHojas(HOJAS.clientes, HOJAS.pedidos, HOJAS.pedidosDetalle,
+            HOJAS.ventas, HOJAS.ventasDetalle, HOJAS.productos, HOJAS.usuarios));
+        const pedido = hojas[HOJAS.pedidos].filas.find((p) => mismoId(p.id_pedido, req.params.id));
+        if (!pedido) return res.status(404).json({ ok: false, mensaje: 'Pedido no encontrado.' });
+        const fila = aTexto(pedido.id_venta) && hojas[HOJAS.ventas].filas.find((v) => mismoId(v.id_venta, pedido.id_venta));
+
+        const idCliente = fila ? fila.id_cliente : pedido.id_cliente;
+        const cliente = hojas[HOJAS.clientes].filas.find((c) => mismoId(c.id_cliente, idCliente));
+        const venta = fila
+            ? formatearVenta(fila, cliente ? [cliente] : [], hojas[HOJAS.ventasDetalle].filas)
+            : (({ fecha_pedido, ...p }) => ({ ...p, fecha_venta: fecha_pedido, id_venta: '', nota_entrega: '' }))(
+                formatearPedido(pedido, cliente ? [cliente] : [], hojas[HOJAS.pedidosDetalle].filas));
+        const documento = documentoDeVenta({
+            venta, pedido, cliente, usuarios: hojas[HOJAS.usuarios].filas, catalogo: hojas[HOJAS.productos].filas,
+        });
+        return res.json({ ok: true, documento });
+    } catch (error) {
+        return responderError(res, error, 'Error al obtener el PDF del pedido');
+    }
+};
+
+module.exports = {
+    listarPedidos, listarPedidosAdmin, obtenerPedido, crearPedido, actualizarPedido, anularPedido, entregarPedido,
+    documentoPedido,
+};

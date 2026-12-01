@@ -74,8 +74,12 @@ const estadoDeuda = (montoPagado, montoPendiente) => {
     return montoPagado > 0 ? 'parcial' : 'pendiente';
 };
 
+// Número de factura que se muestra de una deuda o venta: el de la factura impresa (numero_factura_impresa); las
+// anteriores no lo tienen y muestran el interno (numero_factura). '' si no tiene ninguno.
+const numeroVisible = (documento) => aTexto(documento?.numero_factura_impresa) || aTexto(documento?.numero_factura);
+
 // Deuda lista para responder: montos como número, nombre del cliente y si está vencida
-const formatearDeuda = ({ _fila, ...deuda }, clientes = []) => {
+const formatearDeuda =({ _fila, ...deuda }, clientes = []) => {
     const cliente = clientes.find((c) => mismoId(c.id_cliente, deuda.id_cliente));
     const montoPendiente = aMonto(deuda.monto_pendiente);
     const fechaVencimiento = aTexto(deuda.fecha_vencimiento);
@@ -174,6 +178,7 @@ const responderError = (res, error, mensaje) => {
 };
 
 module.exports = {
+    numeroVisible,
     aMonto,
     aMontoOpcional,
     redondear,

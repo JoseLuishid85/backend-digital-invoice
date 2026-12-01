@@ -23,7 +23,7 @@ const {
 const { consultarVentasAdmin, consultarPedidosAdmin } = require('../controllers/consultasController');
 const { listarVisitasAdmin } = require('../controllers/visitasController');
 const { listarClientesAdmin, obtenerHistorialAdmin } = require('../controllers/clientesController');
-const { listarPedidosAdmin, entregarPedido } = require('../controllers/pedidosController');
+const { listarPedidosAdmin, entregarPedido, documentoPedido } = require('../controllers/pedidosController');
 const {
     conTipo, listarRegistros, crearRegistro, actualizarRegistro, eliminarRegistro,
 } = require('../controllers/nivelesPlazosController');
@@ -47,9 +47,13 @@ router.get('/clientes/:id/historial', soloAdministrador, obtenerHistorialAdmin);
 // GET /bill/api/vendedores/admin/pedidos?estado=pendiente|entregado|anulado&id_vendedor=
 router.get('/pedidos', soloAdministrador, listarPedidosAdmin);
 
-// POST /bill/api/vendedores/admin/pedidos/:id/entrega  (emite la factura: crea la venta, su número y su deuda)
-// JSON: { fecha_entrega?, nota_entrega?, productos?: [{ id_detalle, cantidad }] (sin productos = todo lo pedido) }
+// POST /bill/api/vendedores/admin/pedidos/:id/entrega  (emite la factura: crea la venta y su deuda)
+// JSON: { numero_factura, numero_control, fecha_entrega?, nota_entrega?,
+//         productos?: [{ id_detalle, cantidad }] (sin productos = todo lo pedido) }
 router.post('/pedidos/:id/entrega', soloAdministrador, entregarPedido);
+
+// GET /bill/api/vendedores/admin/pedidos/:id/documento  (datos del PDF del pedido; con factura si ya se facturó)
+router.get('/pedidos/:id/documento', soloAdministrador, documentoPedido);
 
 // GET /bill/api/vendedores/admin/deudas?id_vendedor=&estado=
 router.get('/deudas', soloAdministrador, listarDeudasAdmin);
