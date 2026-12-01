@@ -1,6 +1,6 @@
 const { HOJAS, errorConStatus } = require('../services/googleSheetsService');
 const { diasEntre } = require('./valores');
-const { aMonto, aMontoOpcional, redondear, mismoId, aTexto, lineasDe, productoDeLinea } = require('./cartera');
+const { aMonto, aMontoOpcional, redondear, mismoId, aTexto, lineasDe, productoDeLinea, numeroVisible } = require('./cartera');
 
 // Motor de precios (hojas Niveles, Plazos y Precios):
 // - Niveles: el nivel de una línea del pedido según la cantidad de ese producto (L1 0-99, L2 100-299...).
@@ -247,7 +247,7 @@ const detalleFactura = (deuda, ventas, detalles, totales) => {
     const lineas = totales?.lineas ?? lineasDe(detalles, 'id_venta', venta.id_venta).map((l) => ({ ...l, precios: null }));
     return {
         id_venta: venta.id_venta,
-        numero_factura: aTexto(venta.numero_factura),
+        numero_factura: numeroVisible(venta), // el impreso; las ventas anteriores, el interno
         fecha_venta: aTexto(venta.fecha_venta),
         productos: lineas.map(({ id_detalle, producto, id_nivel, cantidad, precio_unitario, subtotal, precios }) =>
             ({ id_detalle, producto, id_nivel: aTexto(id_nivel), cantidad, precio_unitario, subtotal, precios })),

@@ -15,6 +15,7 @@ const {
     cobroDeVenta,
     masRecientePrimero,
     responderError,
+    numeroVisible,
 } = require('../utils/cartera');
 const { aFecha, fechaHoy } = require('../utils/valores');
 
@@ -129,7 +130,7 @@ const obtenerResumenAdmin = async (req, res) => {
                         .filter((p) => mismoId(p.id_deuda, d.id_deuda))
                         .map((p) => ({
                             ...formatearPago(p, clientes),
-                            numero_factura: d.numero_factura,
+                            numero_factura: numeroVisible(d),
                             vendedor_nombre: d.vendedor_nombre,
                         }))
                         .sort(masRecientePrimero('fecha_pago', 'id_pago')),
@@ -208,7 +209,7 @@ const pagoConVendedor = (pago, { clientes, deudas, ventas }, vendedores) => {
         : ventas.find((v) => mismoId(v.id_venta, pago.id_venta));
     return {
         ...formatearPago(pago, clientes),
-        numero_factura: aTexto(documento?.numero_factura),
+        numero_factura: numeroVisible(documento),
         id_vendedor: idVendedor,
         vendedor_nombre: nombreVendedor(vendedores, idVendedor),
     };

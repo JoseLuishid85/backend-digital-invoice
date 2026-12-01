@@ -1,4 +1,4 @@
-const { aMonto, aMontoOpcional, redondear, sumar, mismoId, aTexto, formatearDeuda } = require('./cartera');
+const { aMonto, aMontoOpcional, redondear, sumar, mismoId, aTexto, formatearDeuda, numeroVisible } = require('./cartera');
 const { formatearPago } = require('./cobros');
 const { fechaHoy, diasEntre } = require('./valores');
 
@@ -88,18 +88,18 @@ const historialDeCliente = (cliente, { deudas, pagos, ventas }) => {
             tipo: 'cargo',
             fecha: aTexto(d.fecha_emision),
             id: d.id_deuda,
-            concepto: d.numero_factura ? `Factura ${d.numero_factura}` : `Deuda ${d.id_deuda}`,
+            concepto: numeroVisible(d) ? `Factura ${numeroVisible(d)}` : `Deuda ${d.id_deuda}`,
             cargo: d.monto_total,
         })),
         ...susVentas.filter((v) => !aTexto(v.id_deuda)).map((v) => ({
             tipo: 'cargo',
             fecha: aTexto(v.fecha_venta),
             id: aTexto(v.id_venta),
-            concepto: `Venta de contado ${aTexto(v.numero_factura) || aTexto(v.id_venta)}`,
+            concepto: `Venta de contado ${numeroVisible(v) || aTexto(v.id_venta)}`,
             cargo: aMonto(v.monto_total),
         })),
     ];
-    const documentos = new Map(susDeudas.map((d) => [d.id_deuda, d.numero_factura]));
+    const documentos = new Map(susDeudas.map((d) => [d.id_deuda, numeroVisible(d)]));
     const abonos = susPagos.map((p) => ({
         tipo: 'abono',
         fecha: aTexto(p.fecha_pago),

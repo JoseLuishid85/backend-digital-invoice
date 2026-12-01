@@ -16,6 +16,7 @@ const {
     formatearDeuda,
     masRecientePrimero,
     responderError,
+    numeroVisible,
 } = require('../utils/cartera');
 const {
     HOJAS_PRECIOS, configuracionDe, totalesCobro, descuentoAlCancelar, opcionesCobro, plazoDisponible,
@@ -31,10 +32,10 @@ const listarPagos = async (req, res) => {
     try {
         const hojas = await leerHojas(HOJAS.clientes, HOJAS.pagos, HOJAS.deudas, HOJAS.ventas);
         const clientes = clientesDelVendedor(hojas[HOJAS.clientes].filas, req.vendedor.id_vendedor);
-        // Número de factura del pago: el de su deuda (abono) o el de su venta (contado)
-        const facturaDe = (p) => aTexto((p.id_deuda
+        // Número de factura del pago (el impreso, o el interno si no tiene): el de su deuda (abono) o el de su venta (contado)
+        const facturaDe = (p) => numeroVisible((p.id_deuda
             ? hojas[HOJAS.deudas].filas.find((d) => mismoId(d.id_deuda, p.id_deuda))
-            : hojas[HOJAS.ventas].filas.find((v) => mismoId(v.id_venta, p.id_venta)))?.numero_factura);
+            : hojas[HOJAS.ventas].filas.find((v) => mismoId(v.id_venta, p.id_venta))));
 
         const pagos = hojas[HOJAS.pagos].filas
             .filter((p) => clientes.some((c) => mismoId(c.id_cliente, p.id_cliente)))
@@ -231,10 +232,10 @@ const obtenerComprobante = async (req, res) => {
     try {
         const hojas = await leerHojas(HOJAS.clientes, HOJAS.pagos, HOJAS.deudas, HOJAS.ventas);
         const clientes = clientesDelVendedor(hojas[HOJAS.clientes].filas, req.vendedor.id_vendedor);
-        // Número de factura del pago: el de su deuda (abono) o el de su venta (contado)
-        const facturaDe = (p) => aTexto((p.id_deuda
+        // Número de factura del pago (el impreso, o el interno si no tiene): el de su deuda (abono) o el de su venta (contado)
+        const facturaDe = (p) => numeroVisible((p.id_deuda
             ? hojas[HOJAS.deudas].filas.find((d) => mismoId(d.id_deuda, p.id_deuda))
-            : hojas[HOJAS.ventas].filas.find((v) => mismoId(v.id_venta, p.id_venta)))?.numero_factura);
+            : hojas[HOJAS.ventas].filas.find((v) => mismoId(v.id_venta, p.id_venta))));
         const pago = hojas[HOJAS.pagos].filas.find((p) =>
             mismoId(p.id_pago, req.params.id) && clientes.some((c) => mismoId(c.id_cliente, p.id_cliente)));
 

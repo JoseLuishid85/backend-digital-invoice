@@ -4,6 +4,7 @@
   "main": "app.js",
   "scripts": {
     "start": "nodemon app.js",
+    "start:production": "node -r dotenv/config app.js dotenv_config_path=.env.production dotenv_config_quiet=true",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

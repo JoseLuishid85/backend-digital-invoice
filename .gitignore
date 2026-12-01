@@ -2,3 +2,6 @@ node_modules/
 .env
 
 uploads/
+# Variables de entorno con claves: nunca van a git (solo .env.example)
+.env*
+!.env.example
