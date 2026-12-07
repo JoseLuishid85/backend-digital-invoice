@@ -7,6 +7,7 @@ const {
     formatearDeuda,
     formatearPedido,
     conCobros,
+    porFacturar,
     responderError,
 } = require('../utils/cartera');
 const { fechaHoy } = require('../utils/valores');
@@ -36,7 +37,7 @@ const obtenerResumen = async (req, res) => {
         const porEntregar = hojas[HOJAS.pedidos].filas
             .filter((p) => mismoId(p.id_vendedor, req.vendedor.id_vendedor))
             .map((p) => formatearPedido(p, clientes, hojas[HOJAS.pedidosDetalle].filas))
-            .filter((p) => p.estado === 'pendiente');
+            .filter((p) => porFacturar(p.estado));
 
         return res.json({
             ok: true,

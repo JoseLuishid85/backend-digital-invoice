@@ -1,6 +1,7 @@
 const {
     aMonto, redondear, sumar, mismoId, aTexto, formatearVenta, cobroDeVenta, masRecientePrimero,
     ESTADOS_PEDIDO, formatearPedido, productoDeLinea,
+    porFacturar,
 } = require('./cartera');
 const { aFecha, fechaHoy, sumarDias, diasEntre } = require('./valores');
 
@@ -191,8 +192,8 @@ const leerFiltrosPedidos = (query) => {
 // Productos en pedidos, agrupados por producto (por ID del catálogo o, sin ID, por el nombre).
 // pedidos: filas de Pedidos ya filtradas por vendedor; todosLosPedidos: los de todos los vendedores (para lo
 // comprometido); detalles: Pedidos_Detalle; catalogo: Productos (stock). nombreDeVendedor (opcional, administrador).
-// En los pendientes cada producto trae stock, comprometido (unidades en pedidos pendientes de todos los vendedores,
-// lo que se descontará al facturar) y falta (lo comprometido que el stock no cubre).
+// En los que no se han facturado (pendiente, validado, en_proceso) cada producto trae stock, comprometido (unidades en
+// pedidos sin facturar de todos los vendedores, lo que se descontará al facturar) y falta (lo comprometido que el stock no cubre).
 const armarConsultaPedidos = ({ pedidos, todosLosPedidos, detalles, clientes, catalogo }, { estado, desde, hasta }, nombreDeVendedor) => {
     const delFiltro = pedidos
         .map((p) => formatearPedido(p, clientes, detalles))
@@ -201,11 +202,11 @@ const armarConsultaPedidos = ({ pedidos, todosLosPedidos, detalles, clientes, ca
 
     const claveDeLinea = (l) => aTexto(l.id_producto).toUpperCase() || aTexto(l.producto).toLowerCase();
 
-    // Unidades comprometidas por producto en todos los pedidos pendientes (de cualquier vendedor y fecha)
+    // Unidades comprometidas por producto en todos los pedidos sin facturar (de cualquier vendedor y fecha)
     const comprometido = new Map();
-    if (estado === 'pendiente') {
+    if (porFacturar(estado)) {
         const pendientes = new Set(todosLosPedidos
-            .filter((p) => (aTexto(p.estado).toLowerCase() || 'pendiente') === 'pendiente')
+            .filter((p) => porFacturar(p.estado))
             .map((p) => aTexto(p.id_pedido).toUpperCase()));
         detalles
             .filter((d) => pendientes.has(aTexto(d.id_pedido).toUpperCase()))
@@ -249,7 +250,7 @@ const armarConsultaPedidos = ({ pedidos, todosLosPedidos, detalles, clientes, ca
             pedidos: p.pedidos.size,
             clientes: p.clientes.size,
         };
-        if (estado === 'pendiente') {
+        if (porFacturar(estado)) {
             const producto = productoDeLinea(catalogo, p);
             fila.stock = producto ? aMonto(producto.stock) : null; // null: ya no está en el catálogo
             fila.comprometido = redondear(comprometido.get(clave) ?? p.cantidad);
@@ -269,7 +270,7 @@ const armarConsultaPedidos = ({ pedidos, todosLosPedidos, detalles, clientes, ca
             unidades: redondear(productos.reduce((suma, p) => suma + p.cantidad, 0)),
             productos: productos.length,
             clientes: clientesUnicos.size,
-            ...(estado === 'pendiente' && { sin_stock: productos.filter((p) => p.falta > 0).length }),
+            ...(porFacturar(estado) && { sin_stock: productos.filter((p) => p.falta > 0).length }),
         },
         productos,
     };

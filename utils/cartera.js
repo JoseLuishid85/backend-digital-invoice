@@ -122,7 +122,15 @@ const formatearVenta = ({ _fila, ...venta }, clientes = [], detalles = []) => {
 };
 
 // Estados de un pedido (columna estado de la hoja Pedidos)
-const ESTADOS_PEDIDO = ['pendiente', 'entregado', 'anulado'];
+// Estados de un pedido, en orden: pendiente (lo tomó el vendedor) → validado (cobranza revisó la deuda del cliente)
+// → en_proceso (logística coordina la entrega) → entregado (facturación emitió la factura: la app lo muestra como
+// "Facturado"; se guarda entregado porque así quedaron los pedidos facturados antes de este flujo). anulado: solo
+// desde pendiente.
+const ESTADOS_PEDIDO = ['pendiente', 'validado', 'en_proceso', 'entregado', 'anulado'];
+
+// Pedidos que todavía no se facturan: comprometen stock y cuentan como entregas pendientes
+const ESTADOS_POR_FACTURAR = ['pendiente', 'validado', 'en_proceso'];
+const porFacturar = (estado) => ESTADOS_POR_FACTURAR.includes(aTexto(estado).toLowerCase() || 'pendiente');
 
 // Pedido listo para responder: total como número, estado en minúsculas, nombre del cliente y sus productos
 const formatearPedido = ({ _fila, ...pedido }, clientes = [], detalles = []) => {
@@ -200,6 +208,8 @@ module.exports = {
     conCobros,
     cobroDeVenta,
     ESTADOS_PEDIDO,
+    ESTADOS_POR_FACTURAR,
+    porFacturar,
     formatearPedido,
     productoDeLinea,
     masRecientePrimero,

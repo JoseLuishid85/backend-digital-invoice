@@ -59,7 +59,7 @@ const consultarVentasAdmin = async (req, res) => {
 
 const HOJAS_PEDIDOS = [HOJAS.clientes, HOJAS.pedidos, HOJAS.pedidosDetalle, HOJAS.productos];
 
-// GET /bill/api/vendedores/consultas/pedidos?estado=pendiente|entregado|anulado&desde=&hasta=
+// GET /bill/api/vendedores/consultas/pedidos?estado=pendiente|validado|en_proceso|entregado|anulado&desde=&hasta=
 // Productos en los pedidos del vendedor logueado (por defecto los pendientes, de cualquier fecha)
 const consultarPedidos = async (req, res) => {
     const filtros = leerFiltrosPedidos(req.query);
