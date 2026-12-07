@@ -11,7 +11,7 @@ const {
 // Pedidos del vendedor logueado (hojas Pedidos y Pedidos_Detalle). Al entregarse pasan a venta.
 const router = Router();
 
-// GET /bill/api/vendedores/pedidos?estado=pendiente|entregado|anulado&id_cliente=&desde=&hasta=
+// GET /bill/api/vendedores/pedidos?estado=pendiente|validado|en_proceso|entregado|anulado&id_cliente=&desde=&hasta=
 router.get('/', verificarTokenVendedor, listarPedidos);
 
 // GET /bill/api/vendedores/pedidos/:id
@@ -28,6 +28,6 @@ router.put('/:id', verificarTokenVendedor, actualizarPedido);
 // PATCH /bill/api/vendedores/pedidos/:id/anular  (JSON: { motivo? }; solo pedidos pendientes)
 router.patch('/:id/anular', verificarTokenVendedor, anularPedido);
 
-// La entrega (emitir la factura) la hace solo el administrador: POST /admin/pedidos/:id/entrega
+// Después: validar, En proceso y emitir la factura son pasos de /admin/pedidos (utils/permisos.js)
 
 module.exports = router;

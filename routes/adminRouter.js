@@ -1,5 +1,6 @@
 const { Router } = require('express');
-const { verificarTokenVendedor, verificarAdministrador } = require('../middlewares/authVendedoresMiddleware');
+const { verificarTokenVendedor, verificarAdministrador, verificarPermiso } = require('../middlewares/authVendedoresMiddleware');
+const { PERMISOS } = require('../utils/permisos');
 const {
     obtenerResumenAdmin,
     listarVentasAdmin,
@@ -23,7 +24,9 @@ const {
 const { consultarVentasAdmin, consultarPedidosAdmin } = require('../controllers/consultasController');
 const { listarVisitasAdmin } = require('../controllers/visitasController');
 const { listarClientesAdmin, obtenerHistorialAdmin } = require('../controllers/clientesController');
-const { listarPedidosAdmin, entregarPedido, documentoPedido } = require('../controllers/pedidosController');
+const {
+    listarPedidosAdmin, entregarPedido, documentoPedido, revisionPedido, validarPedido, procesarPedido,
+} = require('../controllers/pedidosController');
 const {
     conTipo, listarRegistros, crearRegistro, actualizarRegistro, eliminarRegistro,
 } = require('../controllers/nivelesPlazosController');
@@ -31,6 +34,8 @@ const {
 // Consultas del administrador sobre todos los vendedores (nivel_acceso Administrador en la hoja Usuarios)
 const router = Router();
 const soloAdministrador = [verificarTokenVendedor, verificarAdministrador];
+// Pasos con su propio permiso (utils/permisos.js): por ahora solo el Administrador los tiene
+const conPermiso = (permiso) => [verificarTokenVendedor, verificarPermiso(permiso)];
 
 // GET /bill/api/vendedores/admin/resumen
 router.get('/resumen', soloAdministrador, obtenerResumenAdmin);
@@ -44,13 +49,24 @@ router.get('/clientes', soloAdministrador, listarClientesAdmin);
 // GET /bill/api/vendedores/admin/clientes/:id/historial
 router.get('/clientes/:id/historial', soloAdministrador, obtenerHistorialAdmin);
 
-// GET /bill/api/vendedores/admin/pedidos?estado=pendiente|entregado|anulado&id_vendedor=
+// Flujo del pedido: pendiente → validado (cobranza) → en_proceso (logística) → entregado = Facturado (facturación)
+
+// GET /bill/api/vendedores/admin/pedidos?estado=pendiente|validado|en_proceso|entregado|anulado&id_vendedor=
 router.get('/pedidos', soloAdministrador, listarPedidosAdmin);
 
-// POST /bill/api/vendedores/admin/pedidos/:id/entrega  (emite la factura: crea la venta y su deuda)
-// JSON: { numero_factura, numero_control, fecha_entrega?, nota_entrega?,
+// GET /bill/api/vendedores/admin/pedidos/:id/validacion  (últimas 3 facturas del cliente con sus pagos)
+router.get('/pedidos/:id/validacion', conPermiso(PERMISOS.validarPedido), revisionPedido);
+
+// PATCH /bill/api/vendedores/admin/pedidos/:id/validar  (pendiente → validado; 409 si hay pagos por verificar)
+router.patch('/pedidos/:id/validar', conPermiso(PERMISOS.validarPedido), validarPedido);
+
+// PATCH /bill/api/vendedores/admin/pedidos/:id/proceso  (validado → en_proceso)
+router.patch('/pedidos/:id/proceso', conPermiso(PERMISOS.procesarPedido), procesarPedido);
+
+// POST /bill/api/vendedores/admin/pedidos/:id/entrega  (en_proceso → Facturado: crea la venta y su deuda)
+// JSON: { numero_factura_impresa, numero_control, fecha_entrega?, nota_entrega?,
 //         productos?: [{ id_detalle, cantidad }] (sin productos = todo lo pedido) }
-router.post('/pedidos/:id/entrega', soloAdministrador, entregarPedido);
+router.post('/pedidos/:id/entrega', conPermiso(PERMISOS.facturarPedido), entregarPedido);
 
 // GET /bill/api/vendedores/admin/pedidos/:id/documento  (datos del PDF del pedido; con factura si ya se facturó)
 router.get('/pedidos/:id/documento', soloAdministrador, documentoPedido);
@@ -104,7 +120,7 @@ router.put('/cuotas', soloAdministrador, guardarCuotas);
 // GET /bill/api/vendedores/admin/consultas/ventas?desde=&hasta=&agrupar=dia|semana|mes&id_vendedor=
 router.get('/consultas/ventas', soloAdministrador, consultarVentasAdmin);
 
-// GET /bill/api/vendedores/admin/consultas/pedidos?estado=pendiente|entregado|anulado&desde=&hasta=&id_vendedor=
+// GET /bill/api/vendedores/admin/consultas/pedidos?estado=pendiente|validado|en_proceso|entregado|anulado&desde=&hasta=&id_vendedor=
 router.get('/consultas/pedidos', soloAdministrador, consultarPedidosAdmin);
 
 // Niveles y plazos del motor de precios (hojas Niveles y Plazos). Cada uno trae usos: { precios, historial }

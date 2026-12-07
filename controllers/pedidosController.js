@@ -25,10 +25,14 @@ const {
     formatearDeuda,
     formatearVenta,
     ESTADOS_PEDIDO,
+    porFacturar,
     formatearPedido,
     masRecientePrimero,
     responderError,
+    conCobros,
+    numeroVisible,
 } = require('../utils/cartera');
+const { formatearPago } = require('../utils/cobros');
 const { HOJAS_PRECIOS, configuracionDe, nivelPorCantidad, precioFacturaDe } = require('../utils/precios');
 const { aNumeroOpcional, aFecha, fechaHoy, sumarDias } = require('../utils/valores');
 
@@ -230,15 +234,72 @@ const clienteActivo = (clientes, idCliente) => {
     return { cliente };
 };
 
-// Pedido pendiente del vendedor logueado (idVendedor null = de cualquier vendedor, para el administrador),
-// o { status, mensaje }
-const pedidoPendiente = (pedidos, idPedido, idVendedor, accion) => {
+// Estado del pedido como se lee en los mensajes (entregado = ya se emitió su factura)
+const TEXTO_ESTADO = {
+    pendiente: 'pendiente', validado: 'validado', en_proceso: 'en proceso', entregado: 'facturado', anulado: 'anulado',
+};
+
+// Pedido del vendedor logueado (idVendedor null = de cualquier vendedor, para el administrador) que está en el
+// estado requerido, o { status, mensaje }
+const pedidoEnEstado = (pedidos, idPedido, idVendedor, requerido, accion) => {
     const pedido = pedidos.find((p) => mismoId(p.id_pedido, idPedido) && (idVendedor === null || mismoId(p.id_vendedor, idVendedor)));
     if (!pedido) return { status: 404, mensaje: 'Pedido no encontrado.' };
     const estado = aTexto(pedido.estado).toLowerCase() || 'pendiente';
-    if (estado !== 'pendiente') return { status: 409, mensaje: `El pedido está ${estado}: no se puede ${accion}.` };
+    if (estado !== requerido) {
+        return {
+            status: 409,
+            mensaje: `El pedido está ${TEXTO_ESTADO[estado] ?? estado}: no se puede ${accion} (debe estar ${TEXTO_ESTADO[requerido]}).`,
+        };
+    }
     return { pedido };
 };
+
+// El vendedor solo edita y anula sus pedidos mientras están pendientes (antes de que cobranza los valide)
+const pedidoPendiente = (pedidos, idPedido, idVendedor, accion) => pedidoEnEstado(pedidos, idPedido, idVendedor, 'pendiente', accion);
+
+// Revisión de cobranza antes de validar un pedido: las últimas FACTURAS_A_REVISAR facturas (deudas) del cliente, la
+// más reciente primero, cada una con sus pagos. Se valida solo si ningún pago de esas facturas está por verificar; los
+// rechazados no bloquean (la verificación ya terminó) pero se cuentan para que cobranza los vea. Un cliente sin
+// facturas se valida directamente.
+// { facturas: [deuda + { pagos, por_verificar, rechazados }], por_verificar, rechazados, puede_validar, motivo }
+const FACTURAS_A_REVISAR = 3;
+const revisionCobranza = (idCliente, { clientes, deudas, pagos }) => {
+    const pagosDe = (idDeuda) => pagos.filter((p) => mismoId(p.id_deuda, idDeuda));
+    const facturas = deudas
+        .filter((d) => mismoId(d.id_cliente, idCliente))
+        .sort(masRecientePrimero('fecha_emision', 'id_deuda'))
+        .slice(0, FACTURAS_A_REVISAR)
+        .map((d) => {
+            const suyos = pagosDe(d.id_deuda)
+                .sort(masRecientePrimero('fecha_pago', 'id_pago'))
+                .map((p) => ({ ...formatearPago(p, clientes), numero_factura: numeroVisible(d) }));
+            return {
+                ...conCobros(formatearDeuda(d, clientes), pagos),
+                numero_visible: numeroVisible(d),
+                pagos: suyos,
+                por_verificar: suyos.filter((p) => p.estado_verificacion === 'pendiente').length,
+                rechazados: suyos.filter((p) => p.estado_verificacion === 'rechazado').length,
+            };
+        });
+    const porVerificar = facturas.reduce((suma, f) => suma + f.por_verificar, 0);
+    const rechazados = facturas.reduce((suma, f) => suma + f.rechazados, 0);
+    return {
+        facturas,
+        por_verificar: porVerificar,
+        rechazados,
+        puede_validar: porVerificar === 0,
+        motivo: porVerificar
+            ? `Hay ${porVerificar} ${porVerificar === 1 ? 'pago' : 'pagos'} por verificar en las últimas facturas del cliente.`
+            : '',
+    };
+};
+
+// Hojas que lee la revisión de cobranza, ya separadas
+const datosRevision = (hojas) => ({
+    clientes: hojas[HOJAS.clientes].filas,
+    deudas: hojas[HOJAS.deudas].filas,
+    pagos: hojas[HOJAS.pagos].filas,
+});
 
 // Datos del PDF de la factura (lo arma el frontend): cliente, vendedor (con sus códigos de Saint), números de la
 // factura y cada línea con el código del producto y su existencia (existencias: Map id_producto → stock antes de
@@ -368,7 +429,7 @@ const listarPedidosAdmin = async (req, res) => {
             .sort(masRecientePrimero('fecha_pedido', 'id_pedido'))
             .map((p) => ({ ...conStock(formatearPedido(p, clientes, detalles)), vendedor_nombre: nombreVendedor(vendedores, p.id_vendedor) }))
             .filter((p) => !estado || p.estado === estado)
-            .map((p) => (p.estado === 'pendiente' ? { ...p, deuda_cliente: deudaDeCliente(p.id_cliente) } : p));
+            .map((p) => (porFacturar(p.estado) ? { ...p, deuda_cliente: deudaDeCliente(p.id_cliente) } : p));
 
         const total = redondear(pedidos.reduce((suma, p) => suma + p.monto_total, 0));
         return res.json({ ok: true, total, pedidos, vendedores });
@@ -524,7 +585,7 @@ const anularPedido = async (req, res) => {
     }
 };
 
-// POST /bill/api/vendedores/admin/pedidos/:id/entrega  (solo el administrador emite la factura)
+// POST /bill/api/vendedores/admin/pedidos/:id/entrega  (permiso pedidos.facturar; en_proceso → entregado = Facturado)
 // body JSON: { numero_factura_impresa, numero_control, fecha_entrega?, nota_entrega?,
 //              productos?: [{ id_detalle, cantidad }] }
 // Convierte el pedido en venta. productos indica cuánto se entregó de cada línea del pedido (0 = no se entregó;
@@ -555,7 +616,7 @@ const entregarPedido = async (req, res) => {
             ));
             exigirHojas(hojas, [HOJAS.pedidos, HOJAS.ventas, HOJAS.ventasDetalle, HOJAS.deudas]);
             exigirColumnas(HOJAS.productos, hojas[HOJAS.productos].encabezados, ['id_producto', 'stock']);
-            const { pedido, ...problema } = pedidoPendiente(hojas[HOJAS.pedidos].filas, req.params.id, null, 'facturar');
+            const { pedido, ...problema } = pedidoEnEstado(hojas[HOJAS.pedidos].filas, req.params.id, null, 'en_proceso', 'facturar');
             if (!pedido) return problema;
             // La venta y el cliente son del vendedor que tomó el pedido
             const idVendedor = aTexto(pedido.id_vendedor);
@@ -723,6 +784,87 @@ const entregarPedido = async (req, res) => {
     }
 };
 
+// GET /bill/api/vendedores/admin/pedidos/:id/validacion  (permiso pedidos.validar)
+// Lo que revisa cobranza antes de validar: el pedido y las últimas facturas del cliente con sus pagos
+// (revisionCobranza). Sirve para cualquier estado; solo los pendientes se pueden validar.
+const revisionPedido = async (req, res) => {
+    try {
+        const hojas = await leerHojas(HOJAS.usuarios, HOJAS.clientes, HOJAS.pedidos, HOJAS.pedidosDetalle,
+            HOJAS.deudas, HOJAS.pagos);
+        const fila = hojas[HOJAS.pedidos].filas.find((p) => mismoId(p.id_pedido, req.params.id));
+        if (!fila) return res.status(404).json({ ok: false, mensaje: 'Pedido no encontrado.' });
+
+        const pedido = {
+            ...formatearPedido(fila, hojas[HOJAS.clientes].filas, hojas[HOJAS.pedidosDetalle].filas),
+            vendedor_nombre: nombreVendedor(listaVendedores(hojas[HOJAS.usuarios].filas), fila.id_vendedor),
+        };
+        return res.json({ ok: true, pedido, revision: revisionCobranza(fila.id_cliente, datosRevision(hojas)) });
+    } catch (error) {
+        return responderError(res, error, 'Error al revisar el pedido');
+    }
+};
+
+// Cambia el estado de un pedido de desde a hacia (dentro del bloqueo). revisar(pedido, hojas) puede devolver
+// { status, mensaje } para impedirlo. Devuelve { pedido } (formateado) o { status, mensaje }
+const cambiarEstado = ({ idPedido, desde, hacia, accion, hojasExtra = [], revisar }) => conBloqueo(async () => {
+    const hojas = await leerHojas(HOJAS.clientes, HOJAS.pedidos, HOJAS.pedidosDetalle, ...hojasExtra);
+    const { pedido, ...problema } = pedidoEnEstado(hojas[HOJAS.pedidos].filas, idPedido, null, desde, accion);
+    if (!pedido) return problema;
+    const impedimento = revisar?.(pedido, hojas);
+    if (impedimento) return impedimento;
+
+    const cambios = { estado: hacia };
+    await actualizarFila(HOJAS.pedidos, pedido._fila, cambios, hojas[HOJAS.pedidos].encabezados);
+    return {
+        pedido: formatearPedido({ ...pedido, ...cambios }, hojas[HOJAS.clientes].filas, hojas[HOJAS.pedidosDetalle].filas),
+    };
+});
+
+// PATCH /bill/api/vendedores/admin/pedidos/:id/validar  (permiso pedidos.validar; pendiente → validado)
+// Cobranza valida el pedido después de revisar la deuda del cliente: 409 si las últimas facturas tienen pagos por
+// verificar (se vuelve a revisar aquí, dentro del bloqueo).
+const validarPedido = async (req, res) => {
+    try {
+        const resultado = await cambiarEstado({
+            idPedido: req.params.id,
+            desde: 'pendiente',
+            hacia: 'validado',
+            accion: 'validar',
+            hojasExtra: [HOJAS.deudas, HOJAS.pagos],
+            revisar: (pedido, hojas) => {
+                const revision = revisionCobranza(pedido.id_cliente, datosRevision(hojas));
+                return revision.puede_validar ? null : { status: 409, mensaje: `${revision.motivo} Verifícalos antes de validar.` };
+            },
+        });
+        if (resultado.status) return responder(res, resultado);
+
+        registrarLog(req.vendedor.id_vendedor, 'validar_pedido', {
+            id_pedido: resultado.pedido.id_pedido, id_vendedor: resultado.pedido.id_vendedor,
+        });
+        return res.json({ ok: true, mensaje: `Pedido ${resultado.pedido.id_pedido} validado.`, pedido: resultado.pedido });
+    } catch (error) {
+        return responderError(res, error, 'Error al validar el pedido');
+    }
+};
+
+// PATCH /bill/api/vendedores/admin/pedidos/:id/proceso  (permiso pedidos.proceso; validado → en_proceso)
+// Logística lo toma mientras coordina la entrega; después facturación emite la factura.
+const procesarPedido = async (req, res) => {
+    try {
+        const resultado = await cambiarEstado({
+            idPedido: req.params.id, desde: 'validado', hacia: 'en_proceso', accion: 'pasar a En proceso',
+        });
+        if (resultado.status) return responder(res, resultado);
+
+        registrarLog(req.vendedor.id_vendedor, 'procesar_pedido', {
+            id_pedido: resultado.pedido.id_pedido, id_vendedor: resultado.pedido.id_vendedor,
+        });
+        return res.json({ ok: true, mensaje: `Pedido ${resultado.pedido.id_pedido} en proceso.`, pedido: resultado.pedido });
+    } catch (error) {
+        return responderError(res, error, 'Error al pasar el pedido a En proceso');
+    }
+};
+
 // GET /bill/api/vendedores/admin/pedidos/:id/documento  (solo el administrador)
 // Los datos del PDF del pedido. Si ya se facturó, los de su venta (con número de factura y de control); si no, los
 // del pedido tal como se tomó, sin esos números. La existencia es la de ahora.
@@ -751,5 +893,5 @@ const documentoPedido = async (req, res) => {
 
 module.exports = {
     listarPedidos, listarPedidosAdmin, obtenerPedido, crearPedido, actualizarPedido, anularPedido, entregarPedido,
-    documentoPedido,
+    documentoPedido, revisionPedido, validarPedido, procesarPedido,
 };

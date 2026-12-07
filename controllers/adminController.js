@@ -16,6 +16,7 @@ const {
     masRecientePrimero,
     responderError,
     numeroVisible,
+    porFacturar,
 } = require('../utils/cartera');
 const { aFecha, fechaHoy } = require('../utils/valores');
 
@@ -87,8 +88,7 @@ const obtenerResumenAdmin = async (req, res) => {
         const ventas = hojas[HOJAS.ventas].filas;
 
         const porVerificar = pagos.filter((p) => (aTexto(p.estado_verificacion).toLowerCase() || 'pendiente') === 'pendiente');
-        const porEntregar = hojas[HOJAS.pedidos].filas
-            .filter((p) => (aTexto(p.estado).toLowerCase() || 'pendiente') === 'pendiente');
+        const porEntregar = hojas[HOJAS.pedidos].filas.filter((p) => porFacturar(p.estado));
 
         const porVendedor = vendedores.map((vendedor) => {
             const suyo = (fila) => mismoId(fila.id_vendedor, vendedor.id_vendedor);
