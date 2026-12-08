@@ -39,7 +39,12 @@ const usuarioActivo = (usuario) => {
 
 // Vendedores de la hoja Usuarios (todos los que no son administradores), ordenados por nombre
 const listaVendedores = (usuarios) => usuarios
-    .filter((u) => !esAdministrador(u.nivel_acceso))
+    .filter((u) => {
+        if (esAdministrador(u.nivel_acceso)) return false;
+        const rol = aTexto(u.id_rol).toUpperCase();
+        const nivel = aTexto(u.nivel_acceso).toLowerCase();
+        return rol === 'ROL-VEND' || nivel === 'vendedor';
+    })
     .map((u) => ({
         id_vendedor: aTexto(u.id_usuario),
         nombre: aTexto(u.nombre) || aTexto(u.email),

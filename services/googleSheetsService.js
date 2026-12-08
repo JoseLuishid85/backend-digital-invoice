@@ -23,6 +23,9 @@ const HOJAS = {
     reglasBonificacion: 'Reglas_Bonificacion', // clave/valor: plazo activo, metas y montos de visitas y clientes nuevos
     visitas: 'Visitas', // visitas del vendedor a sus clientes (solo registro, no bonifica)
     logs: 'Historial_Logs',
+    roles: 'Roles',
+    permisos: 'Permisos',
+    rolPermisos: 'Rol_Permisos',
 };
 
 const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];

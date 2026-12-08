@@ -2,6 +2,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { HOJAS, leerHoja, appendRow, actualizarFila, siguienteId, conBloqueo } = require('../services/googleSheetsService');
 const { registrarLog } = require('../services/historialService');
+const { obtenerRolYPermisos } = require('../services/permisosService');
 const { aTexto, NIVELES, mismoId, usuarioActivo, responderError } = require('../utils/cartera');
 const { fechaHoy } = require('../utils/valores');
 
@@ -20,12 +21,14 @@ const vendedorPublico = ({ _fila, password_hash, ...usuario }) => ({
 });
 
 // JWT de sesión con los datos básicos del usuario y su nivel de acceso
-const firmarToken = (usuario) => jwt.sign(
+const firmarToken = (usuario, infoRol) => jwt.sign(
     {
         id_usuario: usuario.id_usuario,
         nombre: usuario.nombre,
         email: usuario.email,
-        nivel_acceso: aTexto(usuario.nivel_acceso) || NIVELES.vendedor,
+        id_rol: infoRol.id_rol,
+        rol: infoRol.rol,
+        nivel_acceso: infoRol.rol || aTexto(usuario.nivel_acceso) || NIVELES.vendedor,
     },
     process.env.JWT_SECRET,
     { expiresIn: DURACION_TOKEN },
@@ -58,11 +61,26 @@ const login = async (req, res) => {
             return res.status(403).json({ ok: false, mensaje: 'El usuario está inactivo.' });
         }
 
-        const token = firmarToken(vendedor);
+        const infoRol = await obtenerRolYPermisos(vendedor);
+        const token = firmarToken(vendedor, infoRol);
 
-        registrarLog(vendedor.id_usuario, 'login', { email: vendedor.email });
+        registrarLog(vendedor.id_usuario, 'login', {
+            email: vendedor.email,
+            rol: infoRol.rol,
+        });
 
-        return res.json({ ok: true, token, expira_en: DURACION_TOKEN, vendedor: vendedorPublico(vendedor) });
+        return res.json({
+            ok: true,
+            token,
+            expira_en: DURACION_TOKEN,
+            usuario: {
+                ...vendedorPublico(vendedor),
+                id_rol: infoRol.id_rol,
+                rol: infoRol.rol,
+                subtitulo_menu: infoRol.subtitulo_menu,
+            },
+            permisos: infoRol.permisos,
+        });
     } catch (error) {
         console.error('Error en el login:', error);
         return res.status(error.status || 500).json({

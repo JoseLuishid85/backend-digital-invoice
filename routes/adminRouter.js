@@ -52,7 +52,11 @@ router.get('/clientes/:id/historial', soloAdministrador, obtenerHistorialAdmin);
 // Flujo del pedido: pendiente → validado (cobranza) → en_proceso (logística) → entregado = Facturado (facturación)
 
 // GET /bill/api/vendedores/admin/pedidos?estado=pendiente|validado|en_proceso|entregado|anulado&id_vendedor=
-router.get('/pedidos', soloAdministrador, listarPedidosAdmin);
+//router.get('/pedidos', conPermiso(PERMISOS.validarPedido), listarPedidosAdmin);
+
+router.get('/pedidos', conPermiso(['pedidos.ver', PERMISOS.validarPedido]), listarPedidosAdmin);
+
+
 
 // GET /bill/api/vendedores/admin/pedidos/:id/validacion  (últimas 3 facturas del cliente con sus pagos)
 router.get('/pedidos/:id/validacion', conPermiso(PERMISOS.validarPedido), revisionPedido);
