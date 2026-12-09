@@ -9,6 +9,9 @@ const {
     cobroDeVenta,
     masRecientePrimero,
     responderError,
+    formatearPagoVenta,
+    pagosDeVenta,
+    cobroDeVentaConPagos
 } = require('../utils/cartera');
 const { aFecha, fechaHoy } = require('../utils/valores');
 
@@ -16,6 +19,7 @@ const { aFecha, fechaHoy } = require('../utils/valores');
 
 // GET /bill/api/vendedores/ventas?id_cliente=&tipo_pago=&estado_entrega=&desde=&hasta=
 // Cada venta trae cobro: { cobrado, descuento, pendiente, estado }
+
 const listarVentas = async (req, res) => {
     const idCliente = aTexto(req.query.id_cliente);
     const tipoPago = aTexto(req.query.tipo_pago).toLowerCase();
@@ -27,6 +31,8 @@ const listarVentas = async (req, res) => {
         const hojas = await leerHojas(HOJAS.clientes, HOJAS.ventas, HOJAS.ventasDetalle, HOJAS.deudas, HOJAS.pagos);
         const clientes = clientesDelVendedor(hojas[HOJAS.clientes].filas, req.vendedor.id_vendedor);
         const detalles = hojas[HOJAS.ventasDetalle].filas;
+        const deudas = hojas[HOJAS.deudas].filas;
+        const pagos = hojas[HOJAS.pagos].filas;
 
         const ventas = hojas[HOJAS.ventas].filas
             .filter((v) => mismoId(v.id_vendedor, req.vendedor.id_vendedor))
@@ -36,10 +42,17 @@ const listarVentas = async (req, res) => {
             .filter((v) => !desde || aTexto(v.fecha_venta) >= desde)
             .filter((v) => !hasta || aTexto(v.fecha_venta) <= hasta)
             .sort(masRecientePrimero('fecha_venta', 'id_venta'))
-            .map((v) => ({
-                ...formatearVenta(v, clientes, detalles),
-                cobro: cobroDeVenta(v, hojas[HOJAS.deudas].filas, hojas[HOJAS.pagos].filas),
-            }));
+            .map((v) => {
+                const deuda = aTexto(v.id_deuda) && deudas.find((d) => mismoId(d.id_deuda, v.id_deuda));
+                const suyos = pagos.filter((p) =>
+                    deuda ? mismoId(p.id_deuda, deuda.id_deuda) : mismoId(p.id_venta, v.id_venta),
+                );
+                return {
+                    ...formatearVenta(v, clientes, detalles),
+                    cobro: cobroDeVentaConPagos(v, deudas, suyos),
+                    pagos: suyos.map(formatearPagoVenta),
+                };
+            });
 
         const total = redondear(ventas.reduce((suma, v) => suma + v.monto_total, 0));
         return res.json({ ok: true, total, ventas });
@@ -47,7 +60,6 @@ const listarVentas = async (req, res) => {
         return responderError(res, error, 'Error al obtener las ventas');
     }
 };
-
 // PATCH /bill/api/vendedores/ventas/:id/entrega  (body JSON: { fecha_entrega?, nota_entrega? })
 // Solo para las ventas anteriores a los pedidos que quedaron por entregar
 const registrarEntrega = async (req, res) => {

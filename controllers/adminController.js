@@ -17,6 +17,9 @@ const {
     responderError,
     numeroVisible,
     porFacturar,
+    formatearPagoVenta,
+    pagosDeVenta,
+    cobroDeVentaConPagos
 } = require('../utils/cartera');
 const { aFecha, fechaHoy } = require('../utils/valores');
 
@@ -143,7 +146,7 @@ const obtenerResumenAdmin = async (req, res) => {
 
 // GET /bill/api/vendedores/admin/ventas?id_vendedor=&tipo_pago=&desde=&hasta=
 // Ventas de todos los vendedores (o de uno), con el nombre del vendedor. Incluye la lista de vendedores para el filtro.
-const listarVentasAdmin = async (req, res) => {
+/*const listarVentasAdmin = async (req, res) => {
     const idVendedor = aTexto(req.query.id_vendedor);
     const tipoPago = aTexto(req.query.tipo_pago).toLowerCase();
     const desde = aFecha(req.query.desde);
@@ -167,6 +170,46 @@ const listarVentasAdmin = async (req, res) => {
                 ...ventaConVendedor(v, clientes, detalles, vendedores),
                 cobro: cobroDeVenta(v, hojas[HOJAS.deudas].filas, hojas[HOJAS.pagos].filas),
             }));
+
+        const total = redondear(ventas.reduce((suma, v) => suma + v.monto_total, 0));
+        return res.json({ ok: true, total, ventas, vendedores });
+    } catch (error) {
+        return responderError(res, error, 'Error al obtener las ventas');
+    }
+};*/
+const listarVentasAdmin = async (req, res) => {
+    const idVendedor = aTexto(req.query.id_vendedor);
+    const tipoPago = aTexto(req.query.tipo_pago).toLowerCase();
+    const desde = aFecha(req.query.desde);
+    const hasta = aFecha(req.query.hasta);
+
+    try {
+        const hojas = await leerHojas(
+            HOJAS.usuarios, HOJAS.clientes, HOJAS.ventas, HOJAS.ventasDetalle, HOJAS.deudas, HOJAS.pagos,
+        );
+        const vendedores = listaVendedores(hojas[HOJAS.usuarios].filas);
+        const clientes = hojas[HOJAS.clientes].filas;
+        const detalles = hojas[HOJAS.ventasDetalle].filas;
+        const deudas = hojas[HOJAS.deudas].filas;
+        const pagos = hojas[HOJAS.pagos].filas;
+
+        const ventas = hojas[HOJAS.ventas].filas
+            .filter((v) => !idVendedor || mismoId(v.id_vendedor, idVendedor))
+            .filter((v) => !tipoPago || aTexto(v.tipo_pago).toLowerCase() === tipoPago)
+            .filter((v) => !desde || aTexto(v.fecha_venta) >= desde)
+            .filter((v) => !hasta || aTexto(v.fecha_venta) <= hasta)
+            .sort(masRecientePrimero('fecha_venta', 'id_venta'))
+            .map((v) => {
+                const deuda = aTexto(v.id_deuda) && deudas.find((d) => mismoId(d.id_deuda, v.id_deuda));
+                const suyos = pagos.filter((p) =>
+                    deuda ? mismoId(p.id_deuda, deuda.id_deuda) : mismoId(p.id_venta, v.id_venta),
+                );
+                return {
+                    ...ventaConVendedor(v, clientes, detalles, vendedores),
+                    cobro: cobroDeVentaConPagos(v, deudas, suyos),
+                    pagos: suyos.map(formatearPagoVenta),
+                };
+            });
 
         const total = redondear(ventas.reduce((suma, v) => suma + v.monto_total, 0));
         return res.json({ ok: true, total, ventas, vendedores });

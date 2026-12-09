@@ -190,6 +190,49 @@ const responderError = (res, error, mensaje) => {
     return res.status(error.status || 500).json({ ok: false, mensaje: error.status ? error.message : mensaje });
 };
 
+
+const formatearPagoVenta = (p) => ({
+    id_pago: aTexto(p.id_pago),
+    id_deuda: aTexto(p.id_deuda) || null,
+    id_venta: aTexto(p.id_venta) || null,
+    id_cliente: aTexto(p.id_cliente),
+    metodo_pago: aTexto(p.metodo_pago),
+    banco: aTexto(p.banco),
+    referencia: aTexto(p.referencia),
+    moneda: aTexto(p.moneda),
+    monto: aMonto(p.monto),
+    id_plazo: aTexto(p.id_plazo) || null,
+    monto_bs: p.monto_bs !== '' && p.monto_bs != null ? aMonto(p.monto_bs) : null,
+    monto_factura: p.monto_factura !== '' && p.monto_factura != null ? aMonto(p.monto_factura) : null,
+    descuento: aMonto(p.descuento),
+    tasa_bcv: p.tasa_bcv !== '' && p.tasa_bcv != null ? Number(p.tasa_bcv) : null,
+    fecha_pago: aTexto(p.fecha_pago),
+    registrado_por: aTexto(p.registrado_por),
+    comprobante_url: aTexto(p.comprobante_url) || null,
+    estado_verificacion: aTexto(p.estado_verificacion) || 'pendiente',
+    banco_receptor: aTexto(p.banco_receptor) || null,
+});
+
+const pagosDeVenta = (venta, deudas, pagos) => {
+    const deuda = aTexto(venta.id_deuda) && deudas.find((d) => mismoId(d.id_deuda, venta.id_deuda));
+    const suyos = pagos.filter((p) =>
+        deuda ? mismoId(p.id_deuda, deuda.id_deuda) : mismoId(p.id_venta, venta.id_venta),
+    );
+    return suyos.map(formatearPagoVenta);
+};
+
+const cobroDeVentaConPagos = (venta, deudas, suyos) => {
+    const deuda = aTexto(venta.id_deuda) && deudas.find((d) => mismoId(d.id_deuda, venta.id_deuda));
+    const cobrado = sumar(suyos, 'monto');
+    const pendiente = deuda ? aMonto(deuda.monto_pendiente) : 0;
+    return {
+        cobrado,
+        descuento: sumar(suyos, 'descuento'),
+        pendiente,
+        estado: deuda ? estadoDeuda(aMonto(deuda.monto_pagado), pendiente) : 'pagada',
+    };
+};
+
 module.exports = {
     numeroVisible,
     aMonto,
@@ -219,4 +262,7 @@ module.exports = {
     productoDeLinea,
     masRecientePrimero,
     responderError,
+    formatearPagoVenta,
+    pagosDeVenta,
+    cobroDeVentaConPagos
 };
